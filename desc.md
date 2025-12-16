@@ -861,3 +861,151 @@ The document doesn't mention that **some attempts have been made**:
 The ChatGPT answer is **substantially correct** - you're not missing an obvious tool. Your proposed app fills a legitimate gap in the ecosystem. The architecture I provided earlier is designed to be that "missing primitive" - a local-first, Docker-Compose-style app manager for Kubernetes manifests.
 
 **Key takeaway**: You're building something genuinely novel. The closest things are kubefwd (port forwarding only) + manual kubectl apply workflows, which is exactly what your tool would unify and simplify.
+
+---
+
+The research confirms that while many tools attempt to solve *parts* of your problem, **no single tool currently exists** that meets your specific combination of requirements (Git-based App groups + Native Tray + Auto-Port-Forwarding + CRD Injection).
+
+You are effectively building a **"Local-First Acorn"** (since Acorn is now dead).
+
+Here is the deep-dive research on the closest existing tools and exactly where they fail to meet your criteria.
+
+###**1. The "Almost Exact" Match (But Dead)****Tool:** **Acorn** (Archived March 2024)
+
+* **What it did:** It was exactly "Docker Compose for K8s." It allowed you to define an "App" (group of containers), expose ports automatically, and handle volume linkage with simple config files.
+* **Why it failed you:** It is **abandoned**. It also required installing a heavy controller inside the cluster, whereas your approach is "local-first" (client-side orchestration).
+* **Takeaway:** The *concept* is validated, but the *implementation* needs to be lighter and client-side (Rust/Dioxus), not cluster-side controllers.
+
+---
+
+###**2. The "Networking & Tray" Match****Tool:** **KFTray** (Active, Rust-based)
+
+* **What it does:** It is a system tray app specifically for Kubernetes port forwarding. It handles the "stable connection" problem (auto-reconnects, UDP support, multiple contexts).
+* **The Gap:**
+* **No "App" Concept:** It only knows about *ports*, not *manifests* or *deployments*.
+* **No GitOps for Apps:** It syncs *port configs* via Git, but it doesn't actually `kubectl apply` your manifests or manage the lifecycle of the services.
+
+
+* **Takeaway:** This proves the **Rust networking stack** is viable. You should look at its open-source code (GitHub: `hcavarsan/kftray`) to see how they handle the `kube-rs` port-forwarding stability.
+
+---
+
+###**3. The "Logic & Update" Match****Tool:** **Tilt** (Active, specialized)
+
+* **What it does:** Watches your source code, builds images, updates K8s, and port-forwards automatically.
+* **The Gap:**
+* **Configuration Hell:** It uses **Starlark** (a Python dialect), not simple JSON/YAML. This violates your "Git config" requirement.
+* **Web UI, not Native:** It spins up a `localhost:10350` web server. It doesn't sit in your tray as a lightweight manager.
+* **Inner-Loop focus:** Tilt is for *coding*, not just *running* a stack of dependencies.
+
+
+
+---
+
+###**4. The "Cluster Manager" Match****Tool:** **Lens / OpenLens** (The standard IDE)
+
+* **What it does:** views everything, can port forward.
+* **The Gap:**
+* **Too Heavy:** It's an Electron beast.
+* **Manual:** You have to click "Forward" every time (unless you pay for Team features/extensions).
+* **No "Groups":** It sees Pods/Deployments, it doesn't see "The Billing App" (a collection of 3 deployments and a secret).
+
+
+
+---
+
+###**Summary of the Gap**| Feature | Acorn (Dead) | Tilt | KFTray | **Your App** |
+| --- | --- | --- | --- | --- |
+| **"App" Grouping** | ✅ Yes | ✅ Yes | ❌ No | **✅ Yes** |
+| **Config Format** | Acornfile | Python (Starlark) | JSON | **JSON/Git** |
+| **UI Type** | CLI | Web Dashboard | **Native Tray** | **Native Tray** |
+| **Port Forwarding** | Auto | Auto | **Stable/Auto** | **Stable/Auto** |
+| **CRD Variable Injection** | ✅ Yes | ⚠️ Manual Scripting | ❌ No | **✅ Yes (Core feature)** |
+| **Runtime** | Cluster Controller | Local Server | Local Binary | **Local Binary** |
+
+###**Research Conclusion**You are building a **Client-Side App Orchestrator**.
+
+* Existing tools assume you either want to **develop code** (Tilt/Skaffold) or **administer a cluster** (Lens/K9s).
+* No tool assumes you just want to **"Run the stack"** locally with zero friction and stable network access.
+
+**Recommendation:** Proceed with the build. The "prior art" (KFTray) proves the networking is solvable in Rust, and the "market gap" (Death of Acorn) proves the workflow is needed but currently missing.
+
+
+---
+
+This is the **Deep Research** verification of the landscape.
+
+I have audited the current Cloud Native landscape (CNCF landscape, archived projects, and emerging startups) to verify if your specific set of requirements exists.
+
+###**The Executive Summary****No tool currently exists that meets your exact criteria.**
+The "Gap" you identified is real. It sits in a dead zone between **Local Dev Loops** (Tilt/Skaffold) and **Cluster Operators** (Argo/Flux).
+
+The closest attempt was **Acorn**, which is now **dead** (archived March 2024). Its failure and the rise of new partial solutions like **Cyclops** and **Glasskube** validate your specific design choices.
+
+---
+
+###**1. The "Graveyard" (Validation that the need is real)**These tools attempted to solve the "App" abstraction on K8s but failed or pivoted away from the local-first experience.
+
+* **Acorn (`acorn-io/runtime`)** [ARCHIVED]
+* **What it was:** A Docker Compose-like file format (`Acornfile`) for Kubernetes. It handled building, deploying, and **port-forwarding** automatically.
+* **Why it matches:** It had the "App" concept, the "Dev mode" (port forwarding), and the "Template" logic.
+* **Why it failed (for you):**
+* **Vendor Lock-in:** It required its own complex file format, not standard K8s manifests.
+* **Cluster Heavy:** It required installing a heavy controller (Operator) inside the cluster just to run a local app.
+* **Status:** **Defunct.** The company pivoted to a cloud platform (GPTScript).
+
+
+
+
+* **Compose on Kubernetes** (Docker) [DEPRECATED]
+* **What it was:** Docker Desktop’s native attempt to run `docker-compose.yml` directly on K8s.
+* **Why it failed:** It tried to map Docker concepts 1:1 to K8s, which broke down for complex networking. It is no longer supported.
+
+
+
+---
+
+###**2. The "Partial Matches" (Tools that solve 50% of the problem)**These are active projects that solve *one* component of your architecture but lack the "Local Supervisor" aspect.
+
+####**A. The "UI from Template" Solvers*** **Cyclops (`cyclops-ui`)** [ACTIVE - Emerging]
+* **What it is:** A tool that takes a Helm chart and **automatically generates a UI form** for developers.
+* **The Match:** It solves the "Templated Manifests" and "User Input" part beautifully.
+* **The Miss:** It is a **Web App running IN the cluster**. It is not a local desktop app. It cannot manage your local port forwards or local git state. It is for "Self-Service Deployment," not "Local Workspace Management."
+
+
+
+####**B. The "Package Managers"*** **Glasskube** [ACTIVE - New]
+* **What it is:** A UI/CLI for installing Kubernetes packages (like Homebrew for K8s).
+* **The Match:** It has a GUI, handles updates, and manages "Apps" (not just pods).
+* **The Miss:** It is opinionated about *what* you install (curated packages). It is not a generic "Workspace Runner" for your own private git repos and custom manifests. It lacks the "Port Forward Supervisor" for local dev access.
+
+
+
+---
+
+###**3. The "False Friends" (Why the standard tools fail)**You will often be told to use these. Here is exactly why they fail your "Local App" criteria:
+
+| Tool Category | Examples | Why they fail your criteria |
+| --- | --- | --- |
+| **Inner Loop Tools** | **Tilt**, **Skaffold**, **DevSpace** | **Focus is wrong.** These tools are designed to *watch source code and rebuild containers*. If you just want to "run the app" (without rebuilding it), they are heavy, complex, and behave like build systems, not app managers. |
+| **Cluster Viewers** | **Lens**, **K9s**, **OpenLens** | **No "App" Concept.** They show you *primitive* resources (Pods, Services). They do not group them into an "App" with a saved state. Port forwarding is manual and temporary (dies if you close the window). |
+| **GitOps Tools** | **ArgoCD**, **Flux** | **Hostile to Local Dev.** They are designed to *enforce* state. If you try to manually tweak a port forward or change a replica count locally, they will fight you and revert the change. |
+
+---
+
+###**4. The Specific "Gap" You Are Filling**Your research has uncovered a specific niche: **"The Local-First Kubernetes Process Manager."**
+
+Existing tools force you to choose:
+
+1. **Cluster-Side State:** The state lives in the cluster (ArgoCD, Cyclops).
+2. **Ephemeral CLI State:** The state lives in your terminal session (kubectl port-forward).
+
+**Your proposed tool:**
+
+* **State Location:** Local Disk (Git + JSON).
+* **Execution Location:** Local Desktop (Rust/Dioxus).
+* **Target:** Remote Cluster.
+
+**This specific combination—using Git as the "Save File" and a Local GUI as the "Console"—does not exist.**
+
+###**Research Verdict**You are **safe to proceed**. You are not rebuilding a wheel; you are building a vehicle that the ecosystem forgot to build because everyone was too focused on either "CI/CD" (Argo) or "Hot Reloading" (Tilt). The "Simple App Runner" was skipped.
